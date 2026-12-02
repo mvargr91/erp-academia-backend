@@ -13,6 +13,7 @@ use App\Models\Academia\Alumno;
 use App\Services\Academia\ExportacionAlumnos;
 use App\Services\Academia\ImportacionCorrecciones;
 use App\Support\Academias\GestorAcademias;
+use App\Support\NombreCompleto;
 use Illuminate\Support\Facades\Validator;
 
 class AlumnoController extends Controller
@@ -52,13 +53,13 @@ class AlumnoController extends Controller
     {
         DB::beginTransaction();
         try {
-            $datos = $request->all();
+            $datos = NombreCompleto::aplicar($request->all());
             $datos['sede_id'] = Sede::resolver($datos['sede_id'] ?? null);
             $validator = Validator::make($datos, [
                 'usuario_id' => 'integer|nullable|exists:usuarios,id',
                 'sede_id' => 'integer|required|exists:sedes,id',
                 'nombres' => 'string|required|max:100',
-                'apellidos' => 'string|required|max:100',
+                'apellidos' => 'string|nullable|max:100',
                 'documento' => 'string|nullable|max:30',
                 'telefono' => 'string|nullable|max:30',
                 'correo' => 'email|required|max:150',
@@ -172,7 +173,7 @@ class AlumnoController extends Controller
     {
         DB::beginTransaction();
         try {
-            $datos = $request->all();
+            $datos = NombreCompleto::aplicar($request->all());
             $datos['sede_id'] = Sede::resolver($datos['sede_id'] ?? null);
             $datos['id'] = $id;
             $validator = Validator::make($datos, [
@@ -180,7 +181,7 @@ class AlumnoController extends Controller
                 'usuario_id' => 'integer|nullable|exists:usuarios,id',
                 'sede_id' => 'integer|required|exists:sedes,id',
                 'nombres' => 'string|required|max:100',
-                'apellidos' => 'string|required|max:100',
+                'apellidos' => 'string|nullable|max:100',
                 'documento' => 'string|nullable|max:30',
                 'telefono' => 'string|nullable|max:30',
                 'correo' => 'email|required|max:150',

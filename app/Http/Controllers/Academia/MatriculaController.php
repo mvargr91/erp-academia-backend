@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use App\Http\Controllers\Controller;
 use App\Models\Academia\Sede;
 use App\Support\CorreoUnico;
+use App\Support\NombreCompleto;
 use App\Services\Academia\Matriculas;
 use Illuminate\Support\Facades\Validator;
 
@@ -19,7 +20,7 @@ class MatriculaController extends Controller
     // Nombres legibles de los campos anidados en los mensajes de validación.
     private const ATRIBUTOS = [
         'alumno_id' => 'alumno',
-        'alumno.nombres' => 'nombres',
+        'alumno.nombres' => 'nombre',
         'alumno.apellidos' => 'apellidos',
         'alumno.documento' => 'documento',
         'alumno.telefono' => 'teléfono',
@@ -72,13 +73,14 @@ class MatriculaController extends Controller
         try {
             $datos = $request->all();
             if (empty($datos['alumno_id']) && is_array($datos['alumno'] ?? null)) {
+                $datos['alumno'] = NombreCompleto::aplicar($datos['alumno']);
                 $datos['alumno']['sede_id'] = Sede::resolver($datos['alumno']['sede_id'] ?? null);
             }
             $validator = Validator::make($datos, array_merge($this->reglasCursos(), [
                 'alumno' => 'array|nullable|required_without:alumno_id',
                 'alumno.sede_id' => 'integer|required_without:alumno_id|exists:sedes,id',
                 'alumno.nombres' => 'string|required_without:alumno_id|max:100',
-                'alumno.apellidos' => 'string|required_without:alumno_id|max:100',
+                'alumno.apellidos' => 'string|nullable|max:100',
                 'alumno.documento' => 'string|nullable|max:30',
                 'alumno.telefono' => 'string|nullable|max:30',
                 'alumno.correo' => 'email|required_without:alumno_id|max:150',

@@ -72,6 +72,7 @@ class Alumno extends Model
                 DB::raw("(SELECT COALESCE(SUM(curso_alumno.saldo), 0) FROM curso_alumno WHERE curso_alumno.alumno_id = alumnos.id AND curso_alumno.estado = 1 AND curso_alumno.saldo > 0) + (SELECT COALESCE(SUM(paquetes_alumno.saldo), 0) FROM paquetes_alumno WHERE paquetes_alumno.alumno_id = alumnos.id AND paquetes_alumno.estado = 'activo' AND paquetes_alumno.saldo > 0) as saldo_pendiente"),
                 'nombres',
                 'apellidos',
+                DB::raw("TRIM(CONCAT(COALESCE(nombres,''),' ',COALESCE(apellidos,''))) as nombre_completo"),
                 'documento',
                 'telefono',
                 'correo',
@@ -124,6 +125,9 @@ class Alumno extends Model
             foreach ($dto['ordenar_por'] as $attribute => $value) {
                 if (in_array($attribute, ['nombres', 'apellidos', 'documento', 'correo', 'estado', 'usuario_creacion_nombre'])) {
                     $query->orderBy($attribute, $value);
+                }
+                if ($attribute == 'nombre_completo') {
+                    $query->orderBy('nombres', $value)->orderBy('apellidos', $value);
                 }
                 if ($attribute == 'fecha_creacion') {
                     $query->orderBy('created_at', $value);
