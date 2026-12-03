@@ -369,6 +369,9 @@ Route::group(['middleware' => ['auth:api', 'clave.vigente']], function (){
         // El pago es una opción aparte con su propio permiso (Pagar), como en los paquetes.
         Route::post('/{id}/pagos', [Academia\VacacionalInscripcionController::class, 'registrarPago'])->name('vacacionales-inscripciones.pagos.store')->middleware('permission:PagarVacacionalInscripcion');
         Route::delete('/{id}/pagos/{pagoId}', [Academia\VacacionalInscripcionController::class, 'eliminarPago'])->name('vacacionales-inscripciones.pagos.delete')->middleware('permission:PagarVacacionalInscripcion');
+        // Condonar (perdonar la deuda sin recibir dinero) es un permiso aparte de pagar, como en Pagos.
+        Route::post('/{id}/condonaciones', [Academia\VacacionalInscripcionController::class, 'condonar'])->name('vacacionales-inscripciones.condonaciones.store')->middleware('permission:CondonarVacacionalInscripcion');
+        Route::delete('/{id}/condonaciones/{condonacionId}', [Academia\VacacionalInscripcionController::class, 'deshacerCondonacion'])->name('vacacionales-inscripciones.condonaciones.delete')->middleware('permission:CondonarVacacionalInscripcion');
         Route::delete('/{id}', [Academia\VacacionalInscripcionController::class, 'destroy'])->name('vacacionales-inscripciones.delete')->middleware('permission:EliminarVacacionalInscripcion');
     });
 

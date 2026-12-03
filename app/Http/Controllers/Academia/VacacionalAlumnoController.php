@@ -100,21 +100,15 @@ class VacacionalAlumnoController extends Controller
             return response(get_response_body(['El alumno no existe.']), Response::HTTP_NOT_FOUND);
         }
 
-        $pagadoPorInscripcion = DB::table('vacacional_pagos as p')
-            ->join('vacacional_inscripciones as i', 'i.id', '=', 'p.inscripcion_id')
-            ->where('i.alumno_id', $id)
-            ->groupBy('p.inscripcion_id')
-            ->select('p.inscripcion_id', DB::raw('SUM(p.monto) as total'))
-            ->pluck('total', 'inscripcion_id');
-
         $inscripciones = DB::table('vacacional_inscripciones as i')
             ->join('vacacional_cursos as c', 'c.id', '=', 'i.curso_id')
             ->leftJoin('sedes as s', 's.id', '=', 'c.sede_id')
             ->where('i.alumno_id', $id)
             ->orderBy('i.fecha_inscripcion', 'desc')
             ->orderBy('i.id', 'desc')
-            ->get(['i.id', 'i.curso_id', 'c.nombre as curso', 's.nombre as sede', 'i.fecha_inscripcion', 'i.valor', 'i.saldo', 'i.estado'])
-            ->map(function ($i) use ($pagadoPorInscripcion) {
+            ->get(['i.id', 'i.curso_id', 'c.nombre as curso', 's.nombre as sede', 'i.fecha_inscripcion', 'i.valor', 'i.saldo', 'i.estado',
+                DB::raw(Vacacionales::sqlPagado('i') . ' as pagado'), DB::raw(Vacacionales::sqlCondonado('i') . ' as condonado')])
+            ->map(function ($i) {
                 $fechas = DB::table('vacacional_inscripcion_fechas')->where('inscripcion_id', $i->id)->orderBy('fecha')->pluck('fecha')->all();
                 return [
                     'id' => $i->id,
@@ -124,7 +118,8 @@ class VacacionalAlumnoController extends Controller
                     'fecha_inscripcion' => $i->fecha_inscripcion,
                     'fechas_texto' => Vacacionales::fechasTexto($fechas),
                     'valor' => (float) $i->valor,
-                    'pagado' => (float) ($pagadoPorInscripcion[$i->id] ?? 0),
+                    'pagado' => (float) $i->pagado,
+                    'condonado' => (float) $i->condonado,
                     // Una inscripción anulada ya no se cobra.
                     'saldo' => $i->estado ? (float) $i->saldo : 0.0,
                     'estado' => (bool) $i->estado,
@@ -140,6 +135,15 @@ class VacacionalAlumnoController extends Controller
             ->get(['p.id', 'p.inscripcion_id', 'c.nombre as curso', 'p.fecha_pago', 'p.monto', 'p.metodo_pago', 'p.referencia'])
             ->map(fn ($p) => array_merge((array) $p, ['monto' => (float) $p->monto]));
 
+        $condonaciones = DB::table('vacacional_condonaciones as vc')
+            ->join('vacacional_inscripciones as i', 'i.id', '=', 'vc.inscripcion_id')
+            ->join('vacacional_cursos as c', 'c.id', '=', 'i.curso_id')
+            ->where('i.alumno_id', $id)
+            ->orderBy('vc.id', 'desc')
+            ->get(['vc.id', 'vc.inscripcion_id', 'c.nombre as curso', 'vc.valor', 'vc.motivo', 'vc.usuario_creacion_nombre as usuario',
+                DB::raw('DATE(vc.created_at) as fecha')])
+            ->map(fn ($c) => array_merge((array) $c, ['valor' => (float) $c->valor]));
+
         return response([
             'alumno' => [
                 'id' => $alumno->id,
@@ -152,9 +156,11 @@ class VacacionalAlumnoController extends Controller
                 'saldo_pendiente' => (float) $inscripciones->sum('saldo'),
                 'total_pagado' => (float) $pagos->sum('monto'),
                 'ultimo_pago' => $pagos->first()['fecha_pago'] ?? null,
+                'total_condonado' => (float) $condonaciones->sum('valor'),
             ],
             'inscripciones' => $inscripciones,
             'pagos' => $pagos,
+            'condonaciones' => $condonaciones,
         ], Response::HTTP_OK);
     }
 
