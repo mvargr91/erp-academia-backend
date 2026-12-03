@@ -70,11 +70,33 @@ class Vacacionales
         return implode(', ', array_map(fn ($f) => Carbon::parse($f)->format('d/m/Y'), $fechas));
     }
 
-    /** El saldo de la inscripción es su valor menos lo pagado. */
+    /** El saldo de la inscripción es su valor menos lo pagado y lo condonado. */
     public static function recalcularSaldo(int $inscripcionId): void
     {
         $valor = (float) DB::table('vacacional_inscripciones')->where('id', $inscripcionId)->value('valor');
-        $pagado = (float) DB::table('vacacional_pagos')->where('inscripcion_id', $inscripcionId)->sum('monto');
-        DB::table('vacacional_inscripciones')->where('id', $inscripcionId)->update(['saldo' => max(0, $valor - $pagado)]);
+        $saldo = max(0, $valor - self::pagado($inscripcionId) - self::condonado($inscripcionId));
+        DB::table('vacacional_inscripciones')->where('id', $inscripcionId)->update(['saldo' => $saldo]);
+    }
+
+    public static function pagado(int $inscripcionId): float
+    {
+        return (float) DB::table('vacacional_pagos')->where('inscripcion_id', $inscripcionId)->sum('monto');
+    }
+
+    public static function condonado(int $inscripcionId): float
+    {
+        return (float) DB::table('vacacional_condonaciones')->where('inscripcion_id', $inscripcionId)->sum('valor');
+    }
+
+    /** SQL de lo pagado en la inscripción de alias $alias (para selects). */
+    public static function sqlPagado(string $alias = 'i'): string
+    {
+        return "(SELECT COALESCE(SUM(vp.monto), 0) FROM vacacional_pagos vp WHERE vp.inscripcion_id = {$alias}.id)";
+    }
+
+    /** SQL de lo condonado en la inscripción de alias $alias (para selects). */
+    public static function sqlCondonado(string $alias = 'i'): string
+    {
+        return "(SELECT COALESCE(SUM(vco.valor), 0) FROM vacacional_condonaciones vco WHERE vco.inscripcion_id = {$alias}.id)";
     }
 }

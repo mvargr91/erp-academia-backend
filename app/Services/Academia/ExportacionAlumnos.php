@@ -155,12 +155,15 @@ class ExportacionAlumnos
                 DB::raw("TRIM(CONCAT(COALESCE(a.nombres,''),' ',COALESCE(a.apellidos,''))) as alumno"),
                 'a.documento', 'a.telefono', 'a.correo',
                 'vi.fecha_inscripcion', 'vi.valor', 'vi.saldo',
+                // Lo pagado sale de los pagos: valor − saldo contaría también lo condonado.
+                DB::raw(Vacacionales::sqlPagado('vi') . ' as pagado'),
             )
             ->orderBy('vc.nombre')->orderBy('a.nombres')
             ->get()
             ->map(function ($f) {
                 $f->saldo = (float) $f->saldo;
                 $f->valor = (float) $f->valor;
+                $f->pagado = (float) $f->pagado;
                 return $f;
             });
     }
@@ -326,7 +329,7 @@ class ExportacionAlumnos
     {
         $filas = $vacacionales->map(fn ($f) => [
             $f->curso, $f->alumno, $f->documento, $f->telefono, $f->correo, $f->fecha_inscripcion,
-            $f->valor, max(0, $f->saldo), $f->valor - $f->saldo,
+            $f->valor, max(0, $f->saldo), $f->pagado,
         ]);
         $this->hoja($libro, 'Vacacionales', [
             'Curso vacacional', 'Alumno', 'Documento', 'Teléfono', 'Correo', 'Fecha inscripción', 'Valor', 'Debe', 'Pagado',

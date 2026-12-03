@@ -57,7 +57,7 @@ class AcademiaMenuSeeder extends Seeder
             ['Matrícula rápida vacacional', '/vacacionales-matriculas', 'bolt', 'VacacionalMatricula'],
             ['Cursos vacacionales', '/vacacionales-cursos', 'event_available', 'VacacionalCurso', ['VerInscritos', 'Anunciar', 'Exportar' => 'Listar']],
             ['Tomar asistencia vacacional', '/vacacionales-asistencia', 'checklist', 'VacacionalAsistencia'],
-            ['Inscripciones', '/vacacionales-inscripciones', 'how_to_reg', 'VacacionalInscripcion', ['Pagar', 'Exportar' => 'Listar']],
+            ['Inscripciones', '/vacacionales-inscripciones', 'how_to_reg', 'VacacionalInscripcion', ['Pagar', 'Condonar', 'Exportar' => 'Listar']],
             ['Pagos vacacionales', '/vacacionales-pagos', 'payments', 'VacacionalPago', ['VerInscripcion', 'Exportar' => 'Listar']],
         ]],
         'Configuración Academia' => ['settings', 7, [

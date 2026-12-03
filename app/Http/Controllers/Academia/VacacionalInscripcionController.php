@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use App\Models\Academia\Sede;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\Controller;
 use App\Services\Academia\Vacacionales;
 use App\Services\Academia\TarifasVacacionales;
@@ -28,7 +29,8 @@ class VacacionalInscripcionController extends Controller
             ->leftJoin('alumnos as pj', 'pj.id', '=', 'i.pareja_alumno_id')
             ->select('i.*', 'c.nombre as curso_nombre', 'c.clases_por_alumno', 's.nombre as sede_nombre',
                 DB::raw("CONCAT(pj.nombres,' ',pj.apellidos) as pareja_nombre"),
-                'a.correo as alumno_correo', 'a.telefono as alumno_telefono', DB::raw("CONCAT(a.nombres,' ',a.apellidos) as alumno_nombre"));
+                'a.correo as alumno_correo', 'a.telefono as alumno_telefono', DB::raw("CONCAT(a.nombres,' ',a.apellidos) as alumno_nombre"),
+                DB::raw(Vacacionales::sqlPagado('i') . ' as pagado'), DB::raw(Vacacionales::sqlCondonado('i') . ' as condonado'));
     }
 
     private function formatear(object $i): array
@@ -48,7 +50,8 @@ class VacacionalInscripcionController extends Controller
             'sede_nombre' => $i->sede_nombre,
             'fecha_inscripcion' => $i->fecha_inscripcion,
             'valor' => (float) $i->valor,
-            'pagado' => (float) $i->valor - (float) $i->saldo,
+            'pagado' => (float) $i->pagado,
+            'condonado' => (float) $i->condonado,
             'saldo' => (float) $i->saldo,
             'observacion' => $i->observacion,
             'estado' => $i->estado,
@@ -70,6 +73,9 @@ class VacacionalInscripcionController extends Controller
         $datos['fechas_curso'] = Vacacionales::fechasCurso($inscripcion->curso_id);
         $datos['pagos'] = DB::table('vacacional_pagos')->where('inscripcion_id', $id)->orderBy('fecha_pago')->orderBy('id')
             ->get(['id', 'monto', 'fecha_pago', 'metodo_pago', 'referencia']);
+        $datos['condonaciones'] = DB::table('vacacional_condonaciones')->where('inscripcion_id', $id)->orderBy('id')
+            ->get(['id', 'valor', 'motivo', 'usuario_creacion_nombre as usuario', DB::raw('DATE(created_at) as fecha')])
+            ->map(fn ($c) => array_merge((array) $c, ['valor' => (float) $c->valor]));
         return $datos;
     }
 
@@ -165,7 +171,8 @@ class VacacionalInscripcionController extends Controller
                 $errores[] = 'Sin cupo el ' . Vacacionales::fechasTexto($llenas) . " (el cupo es de {$curso->cupo_max} por clase).";
             }
         }
-        $pagado = $id ? (float) DB::table('vacacional_pagos')->where('inscripcion_id', $id)->sum('monto') : 0;
+        $pagado = $id ? Vacacionales::pagado($id) : 0;
+        $condonado = $id ? Vacacionales::condonado($id) : 0;
         // Pareja: la que llega, o la que ya tenía si la petición no la menciona.
         $parejaId = $request->exists('pareja_alumno_id') ? ($request->pareja_alumno_id ?: null) : ($actual->pareja_alumno_id ?? null);
         // Al inscribir, el valor sale de la tarifa de vacacionales (posición en la temporada y pareja).
@@ -179,14 +186,14 @@ class VacacionalInscripcionController extends Controller
         }
 
         $parejaAnterior = $actual->pareja_alumno_id ?? null;
-        $id = DB::transaction(function () use ($request, $datos, $id, $actual, $fechas, $valor, $pagado, $activa, $parejaId, $parejaAnterior) {
+        $id = DB::transaction(function () use ($request, $datos, $id, $actual, $fechas, $valor, $pagado, $condonado, $activa, $parejaId, $parejaAnterior) {
             $fila = array_merge([
                 'alumno_id' => $datos['alumno_id'],
                 'pareja_alumno_id' => $activa ? $parejaId : null,
                 'curso_id' => $datos['curso_id'],
                 'fecha_inscripcion' => $request->fecha_inscripcion ?: Carbon::today()->toDateString(),
                 'valor' => $valor,
-                'saldo' => max(0, $valor - $pagado),
+                'saldo' => max(0, $valor - $pagado - $condonado),
                 'observacion' => $request->observacion,
                 'estado' => $activa,
             ], Vacacionales::auditoria(!$id));
@@ -451,5 +458,64 @@ class VacacionalInscripcionController extends Controller
             Vacacionales::recalcularSaldo((int) $id);
         });
         return response(get_response_body(['Pago eliminado.', 3], $this->detalle((int) $id)), Response::HTTP_OK);
+    }
+
+    /**
+     * POST /{id}/condonaciones { motivo }: condona todo lo que falta por pagar. El saldo queda en 0 sin
+     * registrar un pago (no entra dinero ni suma a los ingresos). Para una rebaja, se edita el valor.
+     */
+    public function condonar(Request $request, $id)
+    {
+        $validator = Validator::make($request->all(), ['motivo' => 'required|string|max:255'], [
+            'motivo.required' => 'Escribe el motivo de la condonación.',
+        ]);
+        if ($validator->fails()) {
+            return response(get_response_body(format_messages_validator($validator)), Response::HTTP_BAD_REQUEST);
+        }
+
+        return DB::transaction(function () use ($request, $id) {
+            $inscripcion = DB::table('vacacional_inscripciones')->where('id', $id)->lockForUpdate()->first();
+            if (!$inscripcion) {
+                return response(get_response_body(['La inscripción no existe.']), Response::HTTP_NOT_FOUND);
+            }
+            if (!$inscripcion->estado) {
+                return response(get_response_body(['La inscripción está anulada: no tiene deuda que condonar.']), Response::HTTP_CONFLICT);
+            }
+            $saldo = (float) $inscripcion->saldo;
+            if ($saldo <= 0) {
+                return response(get_response_body(['No hay saldo pendiente para condonar.']), Response::HTTP_CONFLICT);
+            }
+
+            $usuario = Auth::user()->usuario();
+            DB::table('vacacional_condonaciones')->insert([
+                'inscripcion_id' => $id,
+                'valor' => $saldo,
+                'motivo' => trim($request->motivo),
+                'usuario_creacion_id' => $usuario->id ?? null,
+                'usuario_creacion_nombre' => $usuario->nombre ?? null,
+                'created_at' => Carbon::now(),
+                'updated_at' => Carbon::now(),
+            ]);
+            Vacacionales::recalcularSaldo((int) $id);
+
+            return response(get_response_body(
+                ['Se condonó la deuda de $' . number_format($saldo, 0, ',', '.') . '. El saldo quedó en 0.', 1],
+                $this->detalle((int) $id)
+            ), Response::HTTP_CREATED);
+        });
+    }
+
+    /** DELETE /{id}/condonaciones/{condonacionId}: deshace la condonación; el valor vuelve al saldo. */
+    public function deshacerCondonacion($id, $condonacionId)
+    {
+        $borradas = DB::transaction(function () use ($id, $condonacionId) {
+            $borradas = DB::table('vacacional_condonaciones')->where('id', $condonacionId)->where('inscripcion_id', $id)->delete();
+            Vacacionales::recalcularSaldo((int) $id);
+            return $borradas;
+        });
+        if (!$borradas) {
+            return response(get_response_body(['La condonación no existe.']), Response::HTTP_NOT_FOUND);
+        }
+        return response(get_response_body(['Se deshizo la condonación: el valor volvió al saldo del alumno.', 1], $this->detalle((int) $id)), Response::HTTP_OK);
     }
 }
