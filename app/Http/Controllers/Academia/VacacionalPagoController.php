@@ -22,7 +22,10 @@ class VacacionalPagoController extends Controller
             ->select('p.*', 'c.nombre as curso_nombre', 's.nombre as sede_nombre', DB::raw("CONCAT(a.nombres,' ',a.apellidos) as alumno_nombre"));
 
         if ($request->filled('nombre')) {
-            $query->where(DB::raw("CONCAT(a.nombres,' ',a.apellidos)"), 'like', '%' . $request->nombre . '%');
+            // Cada palabra en el nombre completo, en cualquier orden ("Laura Ríos" encuentra a "Laura Ximena Ríos").
+            foreach (preg_split('/\s+/', trim($request->nombre), -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+                $query->where(DB::raw("CONCAT(a.nombres,' ',a.apellidos)"), 'like', "%{$palabra}%");
+            }
         }
         if ($request->filled('curso_id')) {
             $query->where('i.curso_id', $request->curso_id);

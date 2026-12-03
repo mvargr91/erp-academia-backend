@@ -86,12 +86,15 @@ class Pago extends Model
 
         Sede::filtrar($query, 'pagos.sede_id');
 
+        // Por nombre completo: cada palabra debe estar en el nombre del alumno (o del pagador no registrado),
+        // en cualquier orden ("Laura Ríos" encuentra a "Laura Ximena Ríos").
         if (isset($dto['nombre'])) {
-            $query->where(function ($q) use ($dto) {
-                $q->where('alumnos.nombres', 'like', '%' . $dto['nombre'] . '%')
-                    ->orWhere('alumnos.apellidos', 'like', '%' . $dto['nombre'] . '%')
-                    ->orWhere('pagos.pagador_nombre', 'like', '%' . $dto['nombre'] . '%');
-            });
+            foreach (preg_split('/\s+/', trim($dto['nombre']), -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+                $query->where(function ($q) use ($palabra) {
+                    $q->where(DB::raw("CONCAT(COALESCE(alumnos.nombres,''),' ',COALESCE(alumnos.apellidos,''))"), 'like', "%{$palabra}%")
+                        ->orWhere('pagos.pagador_nombre', 'like', "%{$palabra}%");
+                });
+            }
         }
         if (isset($dto['alumno_id'])) {
             $query->where('pagos.alumno_id', $dto['alumno_id']);

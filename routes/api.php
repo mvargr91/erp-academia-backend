@@ -345,6 +345,8 @@ Route::group(['middleware' => ['auth:api', 'clave.vigente']], function (){
         Route::get('/', [Academia\VacacionalAlumnoController::class, 'index'])->name('vacacionales-alumnos.index')->middleware(Permisos::lectura(['VacacionalAlumno', 'VacacionalInscripcion', 'VacacionalMatricula', 'EnvioCorreo'], ['InscribirVacacionalAlumno']));
         Route::post('/', [Academia\VacacionalAlumnoController::class, 'store'])->name('vacacionales-alumnos.store')->middleware('permission:CrearVacacionalAlumno');
         Route::get('/{id}', [Academia\VacacionalAlumnoController::class, 'show'])->name('vacacionales-alumnos.show')->middleware(Permisos::lectura(['VacacionalAlumno', 'VacacionalInscripcion']));
+        // Estado de cuenta de vacacionales: inscripciones con su saldo y los pagos del alumno.
+        Route::get('/{id}/cuenta', [Academia\VacacionalAlumnoController::class, 'cuenta'])->name('vacacionales-alumnos.cuenta')->middleware(Permisos::lectura(['VacacionalAlumno', 'VacacionalInscripcion'], ['PagarVacacionalInscripcion', 'ListarVacacionalPago']));
         Route::put('/{id}', [Academia\VacacionalAlumnoController::class, 'update'])->name('vacacionales-alumnos.update')->middleware('permission:ModificarVacacionalAlumno');
         Route::delete('/{id}', [Academia\VacacionalAlumnoController::class, 'destroy'])->name('vacacionales-alumnos.delete')->middleware('permission:EliminarVacacionalAlumno');
     });
