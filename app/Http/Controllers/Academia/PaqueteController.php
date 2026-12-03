@@ -61,7 +61,10 @@ class PaqueteController extends Controller
             $query->where('pa.alumno_id', $request->alumno_id);
         }
         if ($request->filled('nombre')) {
-            $query->where(DB::raw("CONCAT(a.nombres,' ',a.apellidos)"), 'like', '%' . $request->nombre . '%');
+            // Cada palabra en el nombre completo, en cualquier orden ("Laura Ríos" encuentra a "Laura Ximena Ríos").
+            foreach (preg_split('/\s+/', trim($request->nombre), -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+                $query->where(DB::raw("CONCAT(a.nombres,' ',a.apellidos)"), 'like', "%{$palabra}%");
+            }
         }
         $query->orderBy('pa.fecha_compra', 'desc')->orderBy('pa.id', 'desc');
 

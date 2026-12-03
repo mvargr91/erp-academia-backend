@@ -89,6 +89,75 @@ class VacacionalAlumnoController extends Controller
         return response($this->formatear($alumno), Response::HTTP_OK);
     }
 
+    /**
+     * Estado de cuenta de vacacionales: lo que debe y lo pagado en cada inscripción, y sus pagos.
+     * Los pagos se registran en cada inscripción (POST vacacionales-inscripciones/{id}/pagos).
+     */
+    public function cuenta($id)
+    {
+        $alumno = DB::table('alumnos')->where('id', $id)->first();
+        if (!$alumno) {
+            return response(get_response_body(['El alumno no existe.']), Response::HTTP_NOT_FOUND);
+        }
+
+        $pagadoPorInscripcion = DB::table('vacacional_pagos as p')
+            ->join('vacacional_inscripciones as i', 'i.id', '=', 'p.inscripcion_id')
+            ->where('i.alumno_id', $id)
+            ->groupBy('p.inscripcion_id')
+            ->select('p.inscripcion_id', DB::raw('SUM(p.monto) as total'))
+            ->pluck('total', 'inscripcion_id');
+
+        $inscripciones = DB::table('vacacional_inscripciones as i')
+            ->join('vacacional_cursos as c', 'c.id', '=', 'i.curso_id')
+            ->leftJoin('sedes as s', 's.id', '=', 'c.sede_id')
+            ->where('i.alumno_id', $id)
+            ->orderBy('i.fecha_inscripcion', 'desc')
+            ->orderBy('i.id', 'desc')
+            ->get(['i.id', 'i.curso_id', 'c.nombre as curso', 's.nombre as sede', 'i.fecha_inscripcion', 'i.valor', 'i.saldo', 'i.estado'])
+            ->map(function ($i) use ($pagadoPorInscripcion) {
+                $fechas = DB::table('vacacional_inscripcion_fechas')->where('inscripcion_id', $i->id)->orderBy('fecha')->pluck('fecha')->all();
+                return [
+                    'id' => $i->id,
+                    'curso_id' => $i->curso_id,
+                    'curso' => $i->curso,
+                    'sede' => $i->sede,
+                    'fecha_inscripcion' => $i->fecha_inscripcion,
+                    'fechas_texto' => Vacacionales::fechasTexto($fechas),
+                    'valor' => (float) $i->valor,
+                    'pagado' => (float) ($pagadoPorInscripcion[$i->id] ?? 0),
+                    // Una inscripción anulada ya no se cobra.
+                    'saldo' => $i->estado ? (float) $i->saldo : 0.0,
+                    'estado' => (bool) $i->estado,
+                ];
+            });
+
+        $pagos = DB::table('vacacional_pagos as p')
+            ->join('vacacional_inscripciones as i', 'i.id', '=', 'p.inscripcion_id')
+            ->join('vacacional_cursos as c', 'c.id', '=', 'i.curso_id')
+            ->where('i.alumno_id', $id)
+            ->orderBy('p.fecha_pago', 'desc')
+            ->orderBy('p.id', 'desc')
+            ->get(['p.id', 'p.inscripcion_id', 'c.nombre as curso', 'p.fecha_pago', 'p.monto', 'p.metodo_pago', 'p.referencia'])
+            ->map(fn ($p) => array_merge((array) $p, ['monto' => (float) $p->monto]));
+
+        return response([
+            'alumno' => [
+                'id' => $alumno->id,
+                'nombre' => trim("{$alumno->nombres} {$alumno->apellidos}"),
+                'documento' => $alumno->documento,
+                'telefono' => $alumno->telefono,
+                'correo' => $alumno->correo,
+            ],
+            'resumen' => [
+                'saldo_pendiente' => (float) $inscripciones->sum('saldo'),
+                'total_pagado' => (float) $pagos->sum('monto'),
+                'ultimo_pago' => $pagos->first()['fecha_pago'] ?? null,
+            ],
+            'inscripciones' => $inscripciones,
+            'pagos' => $pagos,
+        ], Response::HTTP_OK);
+    }
+
     private function guardar(Request $request, ?int $id)
     {
         $request->merge(NombreCompleto::aplicar($request->all()));
