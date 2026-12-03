@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use App\Http\Controllers\Controller;
 use App\Services\Academia\Vacacionales;
 use App\Services\Academia\TarifasVacacionales;
+use App\Support\NombreCompleto;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -277,11 +278,14 @@ class VacacionalInscripcionController extends Controller
      */
     public function matricular(Request $request)
     {
+        if (!$request->alumno_id && is_array($request->alumno)) {
+            $request->merge(['alumno' => NombreCompleto::aplicar($request->alumno)]);
+        }
         $validator = Validator::make($request->all(), [
             'alumno_id' => 'nullable|integer|exists:alumnos,id',
             'alumno' => 'nullable|array|required_without:alumno_id',
             'alumno.nombres' => 'required_without:alumno_id|string|max:100',
-            'alumno.apellidos' => 'required_without:alumno_id|string|max:100',
+            'alumno.apellidos' => 'nullable|string|max:100',
             'alumno.documento' => 'nullable|string|max:30',
             'alumno.fecha_nacimiento' => 'nullable|date',
             'alumno.telefono' => 'nullable|string|max:30',
@@ -322,7 +326,7 @@ class VacacionalInscripcionController extends Controller
                 $alumnoId = DB::table('alumnos')->insertGetId(array_merge([
                     'sede_id' => Sede::resolver(DB::table('vacacional_cursos')->where('id', $request->cursos[0]['curso_id'] ?? 0)->value('sede_id')),
                     'nombres' => $datos['nombres'],
-                    'apellidos' => $datos['apellidos'],
+                    'apellidos' => $datos['apellidos'] ?? '',
                     'documento' => $datos['documento'] ?? null,
                     'fecha_nacimiento' => $datos['fecha_nacimiento'] ?? null,
                     'telefono' => $datos['telefono'] ?? null,

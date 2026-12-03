@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Academia\Alumno;
 use App\Models\Academia\Sede;
 use App\Services\Academia\Vacacionales;
+use App\Support\NombreCompleto;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -90,9 +91,10 @@ class VacacionalAlumnoController extends Controller
 
     private function guardar(Request $request, ?int $id)
     {
+        $request->merge(NombreCompleto::aplicar($request->all()));
         $validator = Validator::make($request->all(), [
             'nombres' => 'required|string|max:100',
-            'apellidos' => 'required|string|max:100',
+            'apellidos' => 'nullable|string|max:100',
             'documento' => 'nullable|string|max:30',
             'fecha_nacimiento' => 'nullable|date',
             'telefono' => 'nullable|string|max:30',

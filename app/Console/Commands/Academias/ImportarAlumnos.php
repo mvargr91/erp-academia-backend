@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use App\Services\Academia\CalendarioCurso;
 use App\Support\Academias\GestorAcademias;
+use App\Support\NombreCompleto;
 
 /**
  * Carga inicial de una academia desde los Excel de su sistema anterior:
@@ -37,15 +38,6 @@ class ImportarAlumnos extends Command
     private const DIAS = [
         'sunday' => 0, 'monday' => 1, 'tuesday' => 2, 'wednesday' => 3, 'thursday' => 4, 'friday' => 5, 'saturday' => 6,
         'domingo' => 0, 'lunes' => 1, 'martes' => 2, 'miercoles' => 3, 'jueves' => 4, 'viernes' => 5, 'sabado' => 6,
-    ];
-
-    // Segundos nombres frecuentes: "Ana María Herrera" es nombre compuesto, "Manuela Giraldo Mejía" no.
-    private const SEGUNDOS_NOMBRES = [
-        'maria', 'jose', 'pablo', 'david', 'camilo', 'andres', 'carlos', 'felipe', 'esteban', 'fernando', 'alejandro',
-        'alejandra', 'sebastian', 'manuel', 'antonio', 'eduardo', 'alberto', 'enrique', 'mario', 'dario', 'fernanda',
-        'cristina', 'carolina', 'marcela', 'patricia', 'isabel', 'sofia', 'camila', 'andrea', 'paola', 'milena',
-        'valentina', 'daniel', 'diego', 'angel', 'mauricio', 'ignacio', 'elena', 'lucia', 'del', 'de', 'stiven',
-        'steven', 'alexander', 'alexandra', 'yaneth', 'janeth', 'natalia', 'tatiana', 'johana', 'yuliana', 'liliana',
     ];
 
     private array $auditoria = [];
@@ -115,7 +107,7 @@ class ImportarAlumnos extends Command
                 $id = $igual->id;
                 $resumen['Alumnos que ya estaban']++;
             } else {
-                [$nombres, $apellidos] = self::partirNombre($p['nombre']);
+                [$nombres, $apellidos] = NombreCompleto::partir($p['nombre']);
                 $id = DB::table('alumnos')->insertGetId([
                     'sede_id' => $sedeId,
                     'nombres' => $nombres,
@@ -158,7 +150,7 @@ class ImportarAlumnos extends Command
             }
             $profesorId = $profesores[self::normalizar($b['profesor'])] ?? null;
             if (!$profesorId) {
-                [$nombres, $apellidos] = self::partirNombre(mb_convert_case($b['profesor'], MB_CASE_TITLE, 'UTF-8'));
+                [$nombres, $apellidos] = NombreCompleto::partir(mb_convert_case($b['profesor'], MB_CASE_TITLE, 'UTF-8'));
                 $profesorId = $profesores[self::normalizar($b['profesor'])] = DB::table('profesores')
                     ->insertGetId(['nombres' => $nombres, 'apellidos' => $apellidos, 'estado' => 1] + $this->auditoria);
                 $resumen['Profesores nuevos']++;
@@ -323,17 +315,5 @@ class ImportarAlumnos extends Command
     private static function normalizar(?string $texto): string
     {
         return trim(preg_replace('/\s+/', ' ', Str::lower(Str::ascii((string) $texto))));
-    }
-
-    /** "Ana María Herrera" → [Ana María, Herrera]; "Manuela Giraldo Mejía" → [Manuela, Giraldo Mejía]. */
-    private static function partirNombre(string $nombre): array
-    {
-        $palabras = explode(' ', self::limpiar($nombre));
-        $cuantos = match (true) {
-            count($palabras) <= 2 => 1,
-            count($palabras) === 3 => in_array(self::normalizar($palabras[1]), self::SEGUNDOS_NOMBRES, true) ? 2 : 1,
-            default => 2,
-        };
-        return [implode(' ', array_slice($palabras, 0, $cuantos)), implode(' ', array_slice($palabras, $cuantos))];
     }
 }
